@@ -1831,9 +1831,14 @@ export default function App() {
                     orientation={orientation}
                     boardTheme={boardTheme}
                     opening={currentOpening}
-                    onTimestampClick={(time) => {
+                    onTimestampClick={(time, nodeId) => {
                       setActiveTimestamp(time);
-                      seekToRef.current?.(time);
+                      triggerMoveAnimation(nodeId);
+                      setCurrentNodeId(nodeId);
+                      if (isSynced) {
+                        setSyncSource('board');
+                        seekToRef.current?.(time);
+                      }
                     }}
                   />
                 </div>

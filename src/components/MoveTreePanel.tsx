@@ -20,7 +20,7 @@ interface Props {
   orientation?: 'white' | 'black';
   boardTheme?: string;
   opening?: OpeningInfo | null;
-  onTimestampClick?: (time: number) => void;
+  onTimestampClick?: (time: number, nodeId: string) => void;
 }
 
 function getEffectiveTs(node: MoveNode, timestamps?: Record<string, number[]>): number[] | undefined {
@@ -107,7 +107,7 @@ function MoveLine({
   activeRef: React.RefObject<HTMLSpanElement | null>;
   collapsedSet: Set<string>;
   onToggleCollapse: (key: string) => void;
-  onTimestampClick?: (time: number) => void;
+  onTimestampClick?: (time: number, nodeId: string) => void;
 }) {
   if (!node) return null;
 
@@ -168,8 +168,7 @@ function MoveLine({
                 className="tree-ts"
                 onClick={(e) => {
                   e.stopPropagation();
-                  onTimestampClick?.(t);
-                  onNodeClick(n.id);
+                  onTimestampClick?.(t, n.id);
                 }}
               >
                 [{formatTimestamp(t)}]
