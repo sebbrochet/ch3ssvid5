@@ -51,6 +51,8 @@ export interface MoveNode {
   to: string;
   /** Timestamp in seconds */
   timestamp?: number;
+  /** All timestamps in seconds (for multi-timestamp support) */
+  timestamps?: number[];
   /** Comment text (without timestamp/annotation markup) */
   comment?: string;
   /** NAG symbols ($1, !, ?, etc.) */
@@ -98,7 +100,7 @@ export interface StoredGame {
   videoId?: string;
   /** Folder path, e.g. "/" or "/Kasparov" or "/Openings/Sicilian" */
   folder: string;
-  timestamps: Record<string, number>;
+  timestamps: Record<string, number[]>;
   createdAt: number;
   updatedAt: number;
 }

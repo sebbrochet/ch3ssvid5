@@ -58,7 +58,7 @@ export function useGameLibrary() {
     (
       name: string,
       pgn: string,
-      opts?: { videoId?: string; folder?: string; timestamps?: Record<string, number> },
+      opts?: { videoId?: string; folder?: string; timestamps?: Record<string, number[]> },
     ): StoredGame => {
       const now = Date.now();
       const game: StoredGame = {

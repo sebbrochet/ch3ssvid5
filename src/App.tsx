@@ -75,7 +75,7 @@ export default function App() {
 
   /** Rebuild the full PGN from game trees, replacing one game at a specific index */
   const rebuildPgn = useCallback(
-    (game: GameData, _gameIndex: number, gameTimestamps: Record<string, number>): string => {
+    (game: GameData, _gameIndex: number, gameTimestamps: Record<string, number[]>): string => {
       if (allGames.length <= 1) {
         return generatePgnFromTree(game.headers, game.moveTree, gameTimestamps);
       }
@@ -96,7 +96,7 @@ export default function App() {
     (
       game: GameData,
       _gameIndex: number,
-      gameTimestamps: Record<string, number>,
+      gameTimestamps: Record<string, number[]>,
       nodeOverrides: Record<string, NodeOverrides>,
     ): string => {
       if (allGames.length <= 1) {
@@ -139,11 +139,12 @@ export default function App() {
   }, [showLibrary]);
 
   const [isSynced, setIsSynced] = useState(true);
-  const [timestamps, setTimestamps] = useState<Record<string, number>>({});
+  const [timestamps, setTimestamps] = useState<Record<string, number[]>>({});
   const [dialogMode, setDialogMode] = useState<'new-file' | 'add-game' | null>(null);
   const [showEditGameInfo, setShowEditGameInfo] = useState(false);
   const [currentNodeId, setCurrentNodeId] = useState<string | null>(null);
-  const [lastCapture, setLastCapture] = useState<{ nodeId: string; previousTs: number | undefined } | null>(null);
+  const [activeTimestamp, setActiveTimestamp] = useState<number | undefined>(undefined);
+  const [lastCapture, setLastCapture] = useState<{ nodeId: string; previousTs: number[] | undefined } | null>(null);
   const [orientation, setOrientation] = useState<'white' | 'black'>(
     (gameData.headers['Orientation'] as 'white' | 'black') || 'white',
   );
@@ -370,6 +371,7 @@ export default function App() {
   const goToNode = useCallback(
     (nodeId: string | null) => {
       setCurrentNodeId(nodeId);
+      setActiveTimestamp(undefined);
 
       if (!isSynced) return;
       setSyncSource('board');
@@ -377,14 +379,28 @@ export default function App() {
       if (nodeId) {
         const node = tree ? findNodeById(tree, nodeId) : null;
         if (node) {
-          const ts = (timestamps[node.id] as number | undefined) ?? node.timestamp;
-          if (ts !== undefined) seekToRef.current?.(ts);
+          const tsArray =
+            timestamps[node.id] ?? node.timestamps ?? (node.timestamp !== undefined ? [node.timestamp] : []);
+          if (tsArray.length > 0) {
+            const currentTime = getCurrentTimeRef.current?.() ?? 0;
+            let nearest = tsArray[0];
+            let minDist = Math.abs(currentTime - nearest);
+            for (const t of tsArray) {
+              const dist = Math.abs(currentTime - t);
+              if (dist < minDist) {
+                minDist = dist;
+                nearest = t;
+              }
+            }
+            seekToRef.current?.(nearest);
+          }
         }
       } else if (tree) {
         // Going to start: seek to just before the first move
-        const firstTs = (timestamps[tree.id] as number | undefined) ?? tree.timestamp;
-        if (firstTs !== undefined) {
-          seekToRef.current?.(Math.max(0, firstTs - 2));
+        const tsArray =
+          timestamps[tree.id] ?? tree.timestamps ?? (tree.timestamp !== undefined ? [tree.timestamp] : []);
+        if (tsArray.length > 0) {
+          seekToRef.current?.(Math.max(0, tsArray[0] - 2));
         } else {
           seekToRef.current?.(0);
         }
@@ -468,6 +484,7 @@ export default function App() {
         setSyncSource('video');
         triggerMoveAnimation(nodeId);
         setCurrentNodeId(nodeId);
+        setActiveTimestamp(undefined);
       }
     },
     [timestamps, isSynced, currentNodeId, setSyncSource, allGames, selectedGameIndex, triggerMoveAnimation, videoId],
@@ -803,11 +820,21 @@ export default function App() {
     if (time === undefined) return;
 
     // Save undo info
-    const previousTs = timestamps[currentNodeId] ?? currentNode.timestamp;
+    const previousTs =
+      timestamps[currentNodeId] ??
+      currentNode.timestamps ??
+      (currentNode.timestamp !== undefined ? [currentNode.timestamp] : undefined);
     setLastCapture({ nodeId: currentNodeId, previousTs });
 
-    const merged: Record<string, number> = { ...timestamps };
-    merged[currentNodeId] = time;
+    const existing =
+      timestamps[currentNodeId] ??
+      currentNode.timestamps ??
+      (currentNode.timestamp !== undefined ? [currentNode.timestamp] : []);
+    // Deduplicate within 1-second tolerance
+    if (existing.some((t) => Math.abs(t - time) < 1)) return;
+
+    const merged: Record<string, number[]> = { ...timestamps };
+    merged[currentNodeId] = [...existing, time].sort((a, b) => a - b);
 
     setTimestamps(merged);
 
@@ -836,7 +863,7 @@ export default function App() {
 
   const handleUndoTimestamp = useCallback(() => {
     if (!lastCapture) return;
-    const merged: Record<string, number> = { ...timestamps };
+    const merged: Record<string, number[]> = { ...timestamps };
     if (lastCapture.previousTs !== undefined) {
       merged[lastCapture.nodeId] = lastCapture.previousTs;
     } else {
@@ -854,6 +881,34 @@ export default function App() {
       }
     }
   }, [lastCapture, timestamps, gameData, selectedGameIndex, rebuildPgn, setPgnText, currentGameId, library]);
+
+  const handleClearTimestamp = useCallback(
+    (nodeId: string, time?: number) => {
+      const merged: Record<string, number[]> = { ...timestamps };
+      if (time !== undefined) {
+        // Remove a specific timestamp
+        const existing = merged[nodeId] ?? [];
+        const filtered = existing.filter((t) => t !== time);
+        if (filtered.length > 0) {
+          merged[nodeId] = filtered;
+        } else {
+          delete merged[nodeId];
+        }
+      } else {
+        // Clear all timestamps for this node
+        delete merged[nodeId];
+      }
+      setTimestamps(merged);
+      if (gameData.moveTree) {
+        const updatedPgn = rebuildPgn(gameData, selectedGameIndex, merged);
+        setPgnText(updatedPgn);
+        if (currentGameId) {
+          library.updateGame(currentGameId, { pgn: updatedPgn, timestamps: merged });
+        }
+      }
+    },
+    [timestamps, gameData, selectedGameIndex, rebuildPgn, setPgnText, currentGameId, library],
+  );
 
   const { handleBoardMove, handleDeleteFromHere, handlePromoteVariation } = useBoardMoves({
     tree,
@@ -1193,9 +1248,11 @@ export default function App() {
   }, [urlImport, t]);
 
   // Resolve current move's effective timestamp for display
-  const currentMoveTimestamp = currentNode
-    ? ((timestamps[currentNode.id] as number | undefined) ?? currentNode.timestamp)
-    : undefined;
+  const currentMoveTimestamp =
+    activeTimestamp ??
+    (currentNode
+      ? (timestamps[currentNode.id]?.[0] ?? currentNode.timestamps?.[0] ?? currentNode.timestamp)
+      : undefined);
 
   const currentGame = currentGameId ? library.getGame(currentGameId) : undefined;
   const hasContent = gameData.moves.length > 0 || gameData.moveTree !== null || !!currentGameId;
@@ -1767,11 +1824,16 @@ export default function App() {
                     onStartClick={goToStart}
                     onDeleteFromHere={isMobile ? undefined : handleDeleteFromHere}
                     onPromoteVariation={isMobile ? undefined : handlePromoteVariation}
+                    onClearTimestamp={isMobile ? undefined : handleClearTimestamp}
                     timestamps={timestamps}
-                    showTimestamps={!isSynced}
+                    showTimestamps={true}
                     orientation={orientation}
                     boardTheme={boardTheme}
                     opening={currentOpening}
+                    onTimestampClick={(time) => {
+                      setActiveTimestamp(time);
+                      seekToRef.current?.(time);
+                    }}
                   />
                 </div>
               </div>

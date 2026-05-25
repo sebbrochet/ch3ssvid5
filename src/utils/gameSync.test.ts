@@ -67,7 +67,7 @@ describe('findBestGameAndNode', () => {
     const game = makeGame('1. e4 {[%ts 0:10]} e5 {[%ts 0:20]}');
     const e4Id = game.moveTree!.id;
     // Override e4's timestamp to 50s
-    const overrides = { [e4Id]: 50 };
+    const overrides = { [e4Id]: [50] };
     const result = findBestGameAndNode([game], 55, 0, overrides);
     expect(result.nodeId).toBe(e4Id);
   });

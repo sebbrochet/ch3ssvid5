@@ -356,7 +356,7 @@ describe('useGameLibrary', () => {
       originalId = result.current.createGame('Original', '1. e4 e5 *', {
         videoId: 'vid123',
         folder: '/openings',
-        timestamps: { 'node-1': 10.5, 'node-2': 25.3 },
+        timestamps: { 'node-1': [10.5], 'node-2': [25.3] },
       }).id;
     });
     expect(result.current.games).toHaveLength(1);
@@ -379,7 +379,7 @@ describe('useGameLibrary', () => {
     expect(clone.pgn).toBe('1. e4 e5 *');
     expect(clone.videoId).toBe('vid123');
     expect(clone.folder).toBe('/openings');
-    expect(clone.timestamps).toEqual({ 'node-1': 10.5, 'node-2': 25.3 });
+    expect(clone.timestamps).toEqual({ 'node-1': [10.5], 'node-2': [25.3] });
     expect(clone.id).not.toBe(originalId);
   });
 
@@ -388,7 +388,7 @@ describe('useGameLibrary', () => {
     let originalId = '';
     act(() => {
       originalId = result.current.createGame('Game', '1. d4 *', {
-        timestamps: { n1: 5.0 },
+        timestamps: { n1: [5.0] },
       }).id;
     });
 
@@ -403,14 +403,14 @@ describe('useGameLibrary', () => {
 
     // Modify clone timestamps
     act(() => {
-      result.current.updateGame(cloneId, { timestamps: { n1: 99.0 } });
+      result.current.updateGame(cloneId, { timestamps: { n1: [99.0] } });
     });
 
     // Original should be unchanged
     const original = result.current.getGame(originalId)!;
-    expect(original.timestamps).toEqual({ n1: 5.0 });
+    expect(original.timestamps).toEqual({ n1: [5.0] });
     const clone = result.current.getGame(cloneId)!;
-    expect(clone.timestamps).toEqual({ n1: 99.0 });
+    expect(clone.timestamps).toEqual({ n1: [99.0] });
   });
 
   it('clones a game without optional properties', async () => {

@@ -14,7 +14,7 @@ export function findBestGameAndNode(
   allGames: GameData[],
   time: number,
   currentGameIndex: number,
-  timestamps: Record<string, number>,
+  timestamps: Record<string, number[]>,
   currentVideoId?: string,
 ): { gameIndex: number; nodeId: string | null } {
   const currentTree = allGames[currentGameIndex]?.moveTree ?? null;
@@ -32,7 +32,14 @@ export function findBestGameAndNode(
   if (currentNodeId && currentTree) {
     const node = findNodeById(currentTree, currentNodeId);
     if (node) {
-      bestTimestamp = timestamps[currentNodeId] ?? node.timestamp ?? -1;
+      const tsArray = timestamps[currentNodeId];
+      if (tsArray && tsArray.length > 0) {
+        for (const t of tsArray) {
+          if (t <= time && t > bestTimestamp) bestTimestamp = t;
+        }
+      } else {
+        bestTimestamp = node.timestamp ?? -1;
+      }
     }
   }
 

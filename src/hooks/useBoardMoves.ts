@@ -17,11 +17,11 @@ interface UseBoardMovesOptions {
   tree: MoveNode | null;
   currentNodeId: string | null;
   gameData: GameData;
-  timestamps: Record<string, number>;
+  timestamps: Record<string, number[]>;
   selectedGameIndex: number;
   allGames: GameData[];
   currentGameId: string | null;
-  rebuildPgn: (game: GameData, gameIndex: number, ts: Record<string, number>) => string;
+  rebuildPgn: (game: GameData, gameIndex: number, ts: Record<string, number[]>) => string;
   setPgnText: (pgn: string) => void;
   setCurrentNodeId: (id: string | null) => void;
   library: { updateGame: (id: string, updates: Partial<Pick<StoredGame, 'pgn'>>) => void };

@@ -14,15 +14,21 @@ interface Props {
   onStartClick: () => void;
   onDeleteFromHere?: (nodeId: string) => void;
   onPromoteVariation?: (nodeId: string) => void;
-  timestamps?: Record<string, number>;
+  onClearTimestamp?: (nodeId: string, time?: number) => void;
+  timestamps?: Record<string, number[]>;
   showTimestamps?: boolean;
   orientation?: 'white' | 'black';
   boardTheme?: string;
   opening?: OpeningInfo | null;
+  onTimestampClick?: (time: number) => void;
 }
 
-function getEffectiveTs(node: MoveNode, timestamps?: Record<string, number>): number | undefined {
-  return timestamps?.[node.id] ?? node.timestamp;
+function getEffectiveTs(node: MoveNode, timestamps?: Record<string, number[]>): number[] | undefined {
+  const tsArray = timestamps?.[node.id];
+  if (tsArray && tsArray.length > 0) return tsArray;
+  if (node.timestamps && node.timestamps.length > 0) return node.timestamps;
+  if (node.timestamp !== undefined) return [node.timestamp];
+  return undefined;
 }
 
 /** Check if a subtree contains a node with the given ID */
@@ -86,18 +92,20 @@ function MoveLine({
   activeRef,
   collapsedSet,
   onToggleCollapse,
+  onTimestampClick,
 }: {
   node: MoveNode | null;
   currentNodeId: string | null;
   onNodeClick: (id: string) => void;
   onContextMenu: (e: React.MouseEvent, id: string) => void;
   onMoveHover: (fen: string | null, rect: DOMRect | null) => void;
-  timestamps?: Record<string, number>;
+  timestamps?: Record<string, number[]>;
   showTimestamps?: boolean;
   depth: number;
   activeRef: React.RefObject<HTMLSpanElement | null>;
   collapsedSet: Set<string>;
   onToggleCollapse: (key: string) => void;
+  onTimestampClick?: (time: number) => void;
 }) {
   if (!node) return null;
 
@@ -148,11 +156,24 @@ function MoveLine({
           </span>
         ))}
         {n.eval && <span className={`tree-eval ${evalColor(n.eval)}`}>({formatEval(n.eval)})</span>}
-        {showTimestamps && (
-          <span className={`tree-ts ${getEffectiveTs(n, timestamps) !== undefined ? '' : 'missing'}`}>
-            {getEffectiveTs(n, timestamps) !== undefined ? `[${formatTimestamp(getEffectiveTs(n, timestamps)!)}]` : '—'}
-          </span>
-        )}
+        {showTimestamps &&
+          (() => {
+            const tsArray = getEffectiveTs(n, timestamps);
+            if (!tsArray) return <span className="tree-ts missing">—</span>;
+            return tsArray.map((t, i) => (
+              <span
+                key={i}
+                className="tree-ts"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onTimestampClick?.(t);
+                  onNodeClick(n.id);
+                }}
+              >
+                [{formatTimestamp(t)}]
+              </span>
+            ));
+          })()}
       </span>,
     );
 
@@ -209,6 +230,7 @@ function MoveLine({
                 activeRef={activeRef}
                 collapsedSet={collapsedSet}
                 onToggleCollapse={onToggleCollapse}
+                onTimestampClick={onTimestampClick}
               />
             )}
           </div>,
@@ -231,11 +253,13 @@ export function MoveTreePanel({
   onStartClick,
   onDeleteFromHere,
   onPromoteVariation,
+  onClearTimestamp,
   timestamps,
   showTimestamps,
   orientation = 'white',
   boardTheme,
   opening,
+  onTimestampClick,
 }: Props) {
   const { t } = useTranslation();
   const activeRef = useRef<HTMLSpanElement>(null);
@@ -339,7 +363,7 @@ export function MoveTreePanel({
   }, [contextMenu]);
 
   const handleContextMenu = (e: React.MouseEvent, nodeId: string) => {
-    if (!onDeleteFromHere && !onPromoteVariation) return;
+    if (!onDeleteFromHere && !onPromoteVariation && !onClearTimestamp) return;
     e.preventDefault();
     setContextMenu({ x: e.clientX, y: e.clientY, nodeId });
   };
@@ -417,6 +441,7 @@ export function MoveTreePanel({
           activeRef={activeRef}
           collapsedSet={collapsedSet}
           onToggleCollapse={toggleCollapse}
+          onTimestampClick={onTimestampClick}
         />
       </div>
       {hoverInfo && (
@@ -431,14 +456,54 @@ export function MoveTreePanel({
           <div className="miniboard" ref={miniBoardRef} />
         </div>
       )}
-      {contextMenu && (
-        <div className="tree-context-menu" style={{ top: contextMenu.y, left: contextMenu.x }}>
-          {onDeleteFromHere && <button onClick={handleDelete}>{t('moveTree.deleteFromHere')}</button>}
-          {onPromoteVariation && isVariationNode && (
-            <button onClick={handlePromote}>{t('moveTree.makeMainLine')}</button>
-          )}
-        </div>
-      )}
+      {contextMenu &&
+        (() => {
+          const ctxTs = contextMenu ? getEffectiveTs({ id: contextMenu.nodeId } as MoveNode, timestamps) : undefined;
+          return (
+            <div className="tree-context-menu" style={{ top: contextMenu.y, left: contextMenu.x }}>
+              {onDeleteFromHere && <button onClick={handleDelete}>{t('moveTree.deleteFromHere')}</button>}
+              {onPromoteVariation && isVariationNode && (
+                <button onClick={handlePromote}>{t('moveTree.makeMainLine')}</button>
+              )}
+              {onClearTimestamp && ctxTs && ctxTs.length === 1 && (
+                <button
+                  onClick={() => {
+                    onClearTimestamp(contextMenu.nodeId);
+                    setContextMenu(null);
+                  }}
+                >
+                  {t('moveTree.clearTimestamp', '⏱ Clear timestamp')}
+                </button>
+              )}
+              {onClearTimestamp && ctxTs && ctxTs.length > 1 && (
+                <>
+                  <button
+                    onClick={() => {
+                      onClearTimestamp(contextMenu.nodeId);
+                      setContextMenu(null);
+                    }}
+                  >
+                    {t('moveTree.clearAllTimestamps', '⏱ Clear all timestamps')}
+                  </button>
+                  {ctxTs.map((ts) => (
+                    <button
+                      key={ts}
+                      onClick={() => {
+                        onClearTimestamp(contextMenu.nodeId, ts);
+                        setContextMenu(null);
+                      }}
+                    >
+                      {t('moveTree.clearOneTimestamp', {
+                        time: formatTimestamp(ts),
+                        defaultValue: '⏱ Clear [{{time}}]',
+                      })}
+                    </button>
+                  ))}
+                </>
+              )}
+            </div>
+          );
+        })()}
     </div>
   );
 }

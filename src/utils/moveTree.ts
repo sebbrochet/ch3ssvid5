@@ -153,6 +153,7 @@ function parseCal(value: string): DrawShape[] {
 
 interface CommentData {
   timestamp?: number;
+  timestamps?: number[];
   comment?: string;
   eval?: string;
   arrows?: DrawShape[];
@@ -167,10 +168,18 @@ function parseComment(raw: string): CommentData {
   let text = raw;
   const result: CommentData = {};
 
-  // Extract [%ts M:SS]
-  const tsMatch = text.match(/\[%ts\s+([\d:]+)\]/);
+  // Extract [%ts M:SS] or [%ts M:SS,M:SS,...]
+  const tsMatch = text.match(/\[%ts\s+([\d:,\s]+)\]/);
   if (tsMatch) {
-    result.timestamp = parseTimestamp(tsMatch[1]);
+    const parts = tsMatch[1]
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const parsed = parts.map(parseTimestamp);
+    result.timestamp = parsed[0];
+    if (parsed.length > 1) {
+      result.timestamps = parsed;
+    }
     text = text.replace(tsMatch[0], '');
   }
 
@@ -266,6 +275,7 @@ function parseLine(
       if (currentNode) {
         // Merge into current node
         if (data.timestamp !== undefined) currentNode.timestamp = data.timestamp;
+        if (data.timestamps) currentNode.timestamps = data.timestamps;
         if (data.eval !== undefined && !currentNode.eval) currentNode.eval = data.eval;
         if (data.comment)
           currentNode.comment = currentNode.comment ? currentNode.comment + ' ' + data.comment : data.comment;
@@ -513,15 +523,23 @@ export function getNextNode(root: MoveNode | null, currentId: string): MoveNode 
  */
 export function getAllTimestampedNodes(
   root: MoveNode | null,
-  timestamps: Record<string, number>,
+  timestamps: Record<string, number[]>,
 ): { id: string; timestamp: number }[] {
   const all = flattenTree(root);
   const result: { id: string; timestamp: number }[] = [];
 
   for (const node of all) {
-    const ts = timestamps[node.id] ?? node.timestamp;
-    if (ts !== undefined) {
-      result.push({ id: node.id, timestamp: ts });
+    const tsArray = timestamps[node.id];
+    if (tsArray && tsArray.length > 0) {
+      for (const ts of tsArray) {
+        result.push({ id: node.id, timestamp: ts });
+      }
+    } else if (node.timestamps && node.timestamps.length > 0) {
+      for (const ts of node.timestamps) {
+        result.push({ id: node.id, timestamp: ts });
+      }
+    } else if (node.timestamp !== undefined) {
+      result.push({ id: node.id, timestamp: node.timestamp });
     }
   }
 
@@ -533,7 +551,11 @@ export function getAllTimestampedNodes(
  * Find the node whose timestamp is closest to (but not exceeding) the given time.
  * Searches across all lines (main + variations).
  */
-export function findNodeByTime(time: number, root: MoveNode | null, timestamps: Record<string, number>): string | null {
+export function findNodeByTime(
+  time: number,
+  root: MoveNode | null,
+  timestamps: Record<string, number[]>,
+): string | null {
   const sorted = getAllTimestampedNodes(root, timestamps);
   let bestId: string | null = null;
   for (const entry of sorted) {
@@ -742,7 +764,7 @@ export interface NodeOverrides {
 
 export function generateMovetext(
   root: MoveNode | null,
-  timestamps: Record<string, number> = {},
+  timestamps: Record<string, number[]> = {},
   overrides: Record<string, NodeOverrides> = {},
 ): string {
   if (!root) return '';
@@ -770,13 +792,19 @@ export function generateMovetext(
     }
 
     // Comment with timestamp, eval, and annotations
-    const ts = timestamps[node.id] ?? node.timestamp;
+    const tsArray = timestamps[node.id];
+    const effectiveTs =
+      tsArray && tsArray.length > 0
+        ? tsArray
+        : (node.timestamps ?? (node.timestamp !== undefined ? [node.timestamp] : undefined));
     const ev = ov?.eval ?? node.eval;
     const comment = ov && 'comment' in ov ? ov.comment : node.comment;
     const highlights = ov && 'highlights' in ov ? ov.highlights : node.highlights;
     const arrows = ov && 'arrows' in ov ? ov.arrows : node.arrows;
     const commentParts: string[] = [];
-    if (ts !== undefined) commentParts.push(`[%ts ${formatTimestamp(ts)}]`);
+    if (effectiveTs && effectiveTs.length > 0) {
+      commentParts.push(`[%ts ${effectiveTs.map(formatTimestamp).join(',')}]`);
+    }
     if (ev) commentParts.push(`[%eval ${ev}]`);
     if (comment) commentParts.push(comment);
     if (highlights && highlights.length > 0) {
@@ -813,7 +841,7 @@ export function generateMovetext(
 export function generatePgnFromTree(
   headers: Record<string, string>,
   tree: MoveNode | null,
-  timestamps: Record<string, number> = {},
+  timestamps: Record<string, number[]> = {},
   overrides: Record<string, NodeOverrides> = {},
 ): string {
   const lines: string[] = [];

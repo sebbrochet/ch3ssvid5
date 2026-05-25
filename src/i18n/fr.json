@@ -96,6 +96,9 @@
     "start": "Début",
     "deleteFromHere": "✂️ Supprimer à partir d'ici",
     "makeMainLine": "⬆️ Promouvoir en ligne principale",
+    "clearTimestamp": "⏱ Supprimer le timestamp",
+    "clearAllTimestamps": "⏱ Supprimer tous les timestamps",
+    "clearOneTimestamp": "⏱ Supprimer [{{time}}]",
     "collapseAll": "Réduire toutes les variantes",
     "expandAll": "Développer toutes les variantes"
   },

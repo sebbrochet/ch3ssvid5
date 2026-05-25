@@ -297,7 +297,7 @@ describe('getAllTimestampedNodes / findNodeByTime', () => {
 
   it('overrides with external timestamps', () => {
     const tree = parseMoveTree('1. e4 {[%ts 0:10]} e5', START_FEN)!;
-    const overrides = { [tree.id]: 5 };
+    const overrides = { [tree.id]: [5] };
     const nodes = getAllTimestampedNodes(tree, overrides);
     expect(nodes[0].timestamp).toBe(5);
   });
@@ -337,7 +337,7 @@ describe('generateMovetext / generatePgnFromTree', () => {
 
   it('includes timestamps in output', () => {
     const tree = parseMoveTree('1. e4 e5', START_FEN)!;
-    const timestamps = { [tree.id]: 30 };
+    const timestamps = { [tree.id]: [30] };
     const output = generateMovetext(tree, timestamps);
     expect(output).toContain('[%ts 0:30]');
   });
@@ -720,9 +720,9 @@ describe('Multi-game timestamp preservation', () => {
     expect(game2Tree.next!.timestamp).toBe(70); // 1:10
 
     // Simulate: user is on game 2 and captures new timestamps
-    const game2Timestamps: Record<string, number> = {
-      [game2Tree.id]: 120, // new timestamp for game 2 move 1
-      [game2Tree.next!.id]: 130, // new timestamp for game 2 move 2
+    const game2Timestamps: Record<string, number[]> = {
+      [game2Tree.id]: [120], // new timestamp for game 2 move 1
+      [game2Tree.next!.id]: [130], // new timestamp for game 2 move 2
     };
 
     // Regenerate game 2 with new timestamps, game 1 with empty (simulates rebuildPgn)
