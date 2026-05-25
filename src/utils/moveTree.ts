@@ -529,11 +529,15 @@ export function getAllTimestampedNodes(
   const result: { id: string; timestamp: number }[] = [];
 
   for (const node of all) {
+    const hasOverride = node.id in timestamps;
     const tsArray = timestamps[node.id];
-    if (tsArray && tsArray.length > 0) {
-      for (const ts of tsArray) {
-        result.push({ id: node.id, timestamp: ts });
+    if (hasOverride) {
+      if (tsArray && tsArray.length > 0) {
+        for (const ts of tsArray) {
+          result.push({ id: node.id, timestamp: ts });
+        }
       }
+      // Empty array override = cleared, skip tree-embedded
     } else if (node.timestamps && node.timestamps.length > 0) {
       for (const ts of node.timestamps) {
         result.push({ id: node.id, timestamp: ts });
@@ -793,10 +797,12 @@ export function generateMovetext(
 
     // Comment with timestamp, eval, and annotations
     const tsArray = timestamps[node.id];
-    const effectiveTs =
-      tsArray && tsArray.length > 0
+    const hasOverride = node.id in timestamps;
+    const effectiveTs = hasOverride
+      ? tsArray && tsArray.length > 0
         ? tsArray
-        : (node.timestamps ?? (node.timestamp !== undefined ? [node.timestamp] : undefined));
+        : undefined
+      : (node.timestamps ?? (node.timestamp !== undefined ? [node.timestamp] : undefined));
     const ev = ov?.eval ?? node.eval;
     const comment = ov && 'comment' in ov ? ov.comment : node.comment;
     const highlights = ov && 'highlights' in ov ? ov.highlights : node.highlights;

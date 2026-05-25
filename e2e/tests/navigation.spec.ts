@@ -126,4 +126,59 @@ test.describe('Move Navigation', () => {
     await app.btnLast.click();
     await expect(app.activeMove).toContainText('Nf6');
   });
+
+  test('right-click clear timestamp removes timestamp from move', async ({ page }) => {
+    // Navigate to e4 which has timestamp [0:05]
+    await app.pressKey('ArrowRight');
+    await expect(app.activeMove).toContainText('e4');
+
+    // Verify timestamp badge is visible
+    const firstMove = page.locator('.tree-move').first();
+    await expect(firstMove.locator('.tree-ts')).toBeVisible();
+    await expect(firstMove.locator('.tree-ts')).toContainText('0:05');
+
+    // Right-click on the move to open context menu
+    await firstMove.click({ button: 'right' });
+    const contextMenu = page.locator('.tree-context-menu');
+    await expect(contextMenu).toBeVisible();
+
+    // Click "Clear timestamp"
+    await contextMenu.locator('button', { hasText: /Clear timestamp/ }).click();
+
+    // Verify timestamp is gone — should show missing dash
+    await expect(firstMove.locator('.tree-ts.missing')).toBeVisible();
+  });
+
+  test('right-click clear specific timestamp keeps other timestamps', async ({ page }) => {
+    // Import a PGN with multi-timestamps on e4: [0:05, 2:00]
+    const fileInput = await page.locator('input[type="file"][accept=".pgn"]').first();
+    await fileInput.setInputFiles(path.resolve(__dirname, '../fixtures/sample-multi-ts.pgn'));
+    await app.waitForBoard();
+    await app.pressKey('Home');
+    await expect(page.locator('.tree-move.active')).toHaveCount(0, { timeout: 5000 });
+
+    // e4 should have two timestamp badges
+    const firstMove = page.locator('.tree-move').first();
+    const tsBadges = firstMove.locator('.tree-ts:not(.missing)');
+    await expect(tsBadges).toHaveCount(2);
+    await expect(tsBadges.nth(0)).toContainText('0:05');
+    await expect(tsBadges.nth(1)).toContainText('2:00');
+
+    // Right-click on the move
+    await firstMove.click({ button: 'right' });
+    const contextMenu = page.locator('.tree-context-menu');
+    await expect(contextMenu).toBeVisible();
+
+    // Should have "Clear all timestamps" and individual entries
+    await expect(contextMenu.locator('button', { hasText: /Clear all/ })).toBeVisible();
+    await expect(contextMenu.locator('button', { hasText: /0:05/ })).toBeVisible();
+    await expect(contextMenu.locator('button', { hasText: /2:00/ })).toBeVisible();
+
+    // Click "Clear [0:05]" — should remove only that one
+    await contextMenu.locator('button', { hasText: /0:05/ }).click();
+
+    // e4 should now have only one timestamp badge: [2:00]
+    await expect(firstMove.locator('.tree-ts:not(.missing)')).toHaveCount(1);
+    await expect(firstMove.locator('.tree-ts:not(.missing)')).toContainText('2:00');
+  });
 });

@@ -73,6 +73,14 @@ describe('parseMoveTree', () => {
     expect(tree!.next!.timestamp).toBe(120);
   });
 
+  it('parses multi-timestamps from comma-separated values', () => {
+    const tree = parseMoveTree('1. e4 {[%ts 1:30,5:00]} e5 {[%ts 2:00]}', START_FEN);
+    expect(tree!.timestamp).toBe(90);
+    expect(tree!.timestamps).toEqual([90, 300]);
+    expect(tree!.next!.timestamp).toBe(120);
+    expect(tree!.next!.timestamps).toBeUndefined();
+  });
+
   it('parses eval from comments', () => {
     const tree = parseMoveTree('1. e4 {[%eval 0.54]} e5 {[%eval -0.1]}', START_FEN);
     expect(tree!.eval).toBe('0.54');
@@ -302,6 +310,43 @@ describe('getAllTimestampedNodes / findNodeByTime', () => {
     expect(nodes[0].timestamp).toBe(5);
   });
 
+  it('emits multiple entries for multi-timestamp nodes', () => {
+    const tree = parseMoveTree('1. e4 e5', START_FEN)!;
+    const overrides = { [tree.id]: [10, 50] };
+    const nodes = getAllTimestampedNodes(tree, overrides);
+    expect(nodes.filter((n) => n.id === tree.id)).toHaveLength(2);
+    expect(nodes[0].timestamp).toBe(10);
+    expect(nodes[1].timestamp).toBe(50);
+  });
+
+  it('empty array override clears embedded timestamps', () => {
+    const tree = parseMoveTree('1. e4 {[%ts 0:10]} e5 {[%ts 0:20]}', START_FEN)!;
+    const overrides = { [tree.id]: [] as number[] };
+    const nodes = getAllTimestampedNodes(tree, overrides);
+    // e4 timestamp cleared, only e5 remains
+    expect(nodes).toHaveLength(1);
+    expect(nodes[0].id).toBe(tree.next!.id);
+    expect(nodes[0].timestamp).toBe(20);
+  });
+
+  it('partial override removes one timestamp from multi-timestamp node', () => {
+    // Simulate: PGN has [%ts 0:10,1:00] on e4, then user clears 0:10 → overlay has [60] only
+    const tree = parseMoveTree('1. e4 {[%ts 0:10,1:00]} e5 {[%ts 0:20]}', START_FEN)!;
+    // Verify parsing gave us both timestamps
+    expect(tree.timestamps).toEqual([10, 60]);
+    // Override with only the second timestamp (simulating removal of 10)
+    const overrides = { [tree.id]: [60] };
+    const nodes = getAllTimestampedNodes(tree, overrides);
+    // e4 should have 1 entry (60), e5 should have 1 entry (20)
+    expect(nodes).toHaveLength(2);
+    expect(nodes[0].timestamp).toBe(20); // e5 at 0:20
+    expect(nodes[1].timestamp).toBe(60); // e4 at 1:00
+    // Serialization should only emit the remaining timestamp
+    const output = generateMovetext(tree, overrides);
+    expect(output).toContain('[%ts 1:00]');
+    expect(output).not.toContain('0:10');
+  });
+
   it('finds correct node by time', () => {
     const tree = parseMoveTree('1. e4 {[%ts 0:10]} e5 {[%ts 0:20]} 2. Nf3 {[%ts 0:30]}', START_FEN)!;
     expect(findNodeByTime(15, tree, {})!).toBe(tree.id); // 10 <= 15 < 20
@@ -340,6 +385,20 @@ describe('generateMovetext / generatePgnFromTree', () => {
     const timestamps = { [tree.id]: [30] };
     const output = generateMovetext(tree, timestamps);
     expect(output).toContain('[%ts 0:30]');
+  });
+
+  it('serializes multi-timestamps as comma-separated', () => {
+    const tree = parseMoveTree('1. e4 e5', START_FEN)!;
+    const timestamps = { [tree.id]: [30, 120] };
+    const output = generateMovetext(tree, timestamps);
+    expect(output).toContain('[%ts 0:30,2:00]');
+  });
+
+  it('empty array override removes embedded timestamp from output', () => {
+    const tree = parseMoveTree('1. e4 {[%ts 0:30]} e5', START_FEN)!;
+    const timestamps = { [tree.id]: [] as number[] };
+    const output = generateMovetext(tree, timestamps);
+    expect(output).not.toContain('[%ts');
   });
 });
 

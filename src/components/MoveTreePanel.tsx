@@ -4,7 +4,7 @@ import { Chessground } from 'chessground';
 import type { Api } from 'chessground/api';
 import type { MoveNode } from '../types';
 import type { OpeningInfo } from '../utils/openingLookup';
-import { formatTimestamp } from '../utils/moveTree';
+import { formatTimestamp, findNodeById } from '../utils/moveTree';
 import './MoveTreePanel.css';
 
 interface Props {
@@ -24,8 +24,10 @@ interface Props {
 }
 
 function getEffectiveTs(node: MoveNode, timestamps?: Record<string, number[]>): number[] | undefined {
-  const tsArray = timestamps?.[node.id];
-  if (tsArray && tsArray.length > 0) return tsArray;
+  if (timestamps && node.id in timestamps) {
+    const tsArray = timestamps[node.id];
+    return tsArray && tsArray.length > 0 ? tsArray : undefined;
+  }
   if (node.timestamps && node.timestamps.length > 0) return node.timestamps;
   if (node.timestamp !== undefined) return [node.timestamp];
   return undefined;
@@ -289,7 +291,7 @@ export function MoveTreePanel({
   const hasVariations = tree ? collectVariationKeys(tree).length > 0 : false;
 
   // Miniboard tooltip state
-  const [hoverInfo, setHoverInfo] = useState<{ fen: string; x: number; y: number } | null>(null);
+  const [hoverInfo, setHoverInfo] = useState<{ fen: string; x: number; y: number; moveHeight: number } | null>(null);
   const miniBoardRef = useRef<HTMLDivElement>(null);
   const miniCgRef = useRef<Api | null>(null);
 
@@ -302,7 +304,7 @@ export function MoveTreePanel({
     // Position tooltip below the move
     const x = rect.left - containerRect.left;
     const y = rect.bottom - containerRect.top + containerRef.current.scrollTop;
-    setHoverInfo({ fen, x, y });
+    setHoverInfo({ fen, x, y, moveHeight: rect.height });
   }, []);
 
   // Initialize/update miniboard
@@ -452,15 +454,36 @@ export function MoveTreePanel({
             top: hoverInfo.y + 4,
             left: Math.max(0, hoverInfo.x - 60),
           }}
+          ref={(el) => {
+            if (!el) return;
+            const rect = el.getBoundingClientRect();
+            if (rect.bottom > window.innerHeight) {
+              el.style.top = `${hoverInfo.y - hoverInfo.moveHeight - rect.height - 4}px`;
+            }
+          }}
         >
           <div className="miniboard" ref={miniBoardRef} />
         </div>
       )}
       {contextMenu &&
         (() => {
-          const ctxTs = contextMenu ? getEffectiveTs({ id: contextMenu.nodeId } as MoveNode, timestamps) : undefined;
+          const ctxNode = tree ? findNodeById(tree, contextMenu.nodeId) : null;
+          const ctxTs = ctxNode ? getEffectiveTs(ctxNode, timestamps) : undefined;
           return (
-            <div className="tree-context-menu" style={{ top: contextMenu.y, left: contextMenu.x }}>
+            <div
+              className="tree-context-menu"
+              style={{ top: contextMenu.y, left: contextMenu.x }}
+              ref={(el) => {
+                if (!el) return;
+                const rect = el.getBoundingClientRect();
+                if (rect.bottom > window.innerHeight) {
+                  el.style.top = `${contextMenu.y - rect.height - 20}px`;
+                }
+                if (rect.right > window.innerWidth) {
+                  el.style.left = `${contextMenu.x - rect.width}px`;
+                }
+              }}
+            >
               {onDeleteFromHere && <button onClick={handleDelete}>{t('moveTree.deleteFromHere')}</button>}
               {onPromoteVariation && isVariationNode && (
                 <button onClick={handlePromote}>{t('moveTree.makeMainLine')}</button>

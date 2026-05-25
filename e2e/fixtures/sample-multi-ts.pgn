@@ -1,0 +1,9 @@
+[Event "Multi-Timestamp Test"]
+[Site "Ch3ssVid5"]
+[Date "2026.05.25"]
+[White "Player A"]
+[Black "Player B"]
+[Result "*"]
+[VideoURL "https://www.youtube.com/watch?v=test456"]
+
+1. e4 {[%ts 0:05,2:00]} e5 {[%ts 0:10]} 2. Nf3 {[%ts 0:15]} *

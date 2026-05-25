@@ -48,6 +48,16 @@ import { PlaylistGamePicker } from './components/PlaylistGamePicker';
 import type { GameData, StoredGame, MoveNode, DrawShape } from './types';
 import './App.css';
 
+/** Get effective timestamps for a node, respecting empty-array overrides (cleared timestamps). */
+function getNodeTimestamps(nodeId: string, node: MoveNode | null, timestamps: Record<string, number[]>): number[] {
+  if (nodeId in timestamps) {
+    return timestamps[nodeId] ?? [];
+  }
+  if (node?.timestamps && node.timestamps.length > 0) return node.timestamps;
+  if (node?.timestamp !== undefined) return [node.timestamp];
+  return [];
+}
+
 const EMPTY_PGN = `[Event "?"]
 [Site "?"]
 [Date "????.??.??"]
@@ -379,8 +389,7 @@ export default function App() {
       if (nodeId) {
         const node = tree ? findNodeById(tree, nodeId) : null;
         if (node) {
-          const tsArray =
-            timestamps[node.id] ?? node.timestamps ?? (node.timestamp !== undefined ? [node.timestamp] : []);
+          const tsArray = getNodeTimestamps(node.id, node, timestamps);
           if (tsArray.length > 0) {
             const currentTime = getCurrentTimeRef.current?.() ?? 0;
             let nearest = tsArray[0];
@@ -397,8 +406,7 @@ export default function App() {
         }
       } else if (tree) {
         // Going to start: seek to just before the first move
-        const tsArray =
-          timestamps[tree.id] ?? tree.timestamps ?? (tree.timestamp !== undefined ? [tree.timestamp] : []);
+        const tsArray = getNodeTimestamps(tree.id, tree, timestamps);
         if (tsArray.length > 0) {
           seekToRef.current?.(Math.max(0, tsArray[0] - 2));
         } else {
@@ -821,15 +829,12 @@ export default function App() {
 
     // Save undo info
     const previousTs =
-      timestamps[currentNodeId] ??
-      currentNode.timestamps ??
-      (currentNode.timestamp !== undefined ? [currentNode.timestamp] : undefined);
+      currentNodeId in timestamps
+        ? timestamps[currentNodeId]
+        : (currentNode.timestamps ?? (currentNode.timestamp !== undefined ? [currentNode.timestamp] : undefined));
     setLastCapture({ nodeId: currentNodeId, previousTs });
 
-    const existing =
-      timestamps[currentNodeId] ??
-      currentNode.timestamps ??
-      (currentNode.timestamp !== undefined ? [currentNode.timestamp] : []);
+    const existing = getNodeTimestamps(currentNodeId, currentNode, timestamps);
     // Deduplicate within 1-second tolerance
     if (existing.some((t) => Math.abs(t - time) < 1)) return;
 
@@ -885,18 +890,16 @@ export default function App() {
   const handleClearTimestamp = useCallback(
     (nodeId: string, time?: number) => {
       const merged: Record<string, number[]> = { ...timestamps };
+      const node = gameData.moveTree ? findNodeById(gameData.moveTree, nodeId) : null;
       if (time !== undefined) {
         // Remove a specific timestamp
-        const existing = merged[nodeId] ?? [];
+        const existing = getNodeTimestamps(nodeId, node, timestamps);
         const filtered = existing.filter((t) => t !== time);
-        if (filtered.length > 0) {
-          merged[nodeId] = filtered;
-        } else {
-          delete merged[nodeId];
-        }
+        // Keep empty array to override tree-embedded timestamps
+        merged[nodeId] = filtered;
       } else {
-        // Clear all timestamps for this node
-        delete merged[nodeId];
+        // Clear all timestamps for this node — empty array overrides tree-embedded
+        merged[nodeId] = [];
       }
       setTimestamps(merged);
       if (gameData.moveTree) {
@@ -1250,9 +1253,7 @@ export default function App() {
   // Resolve current move's effective timestamp for display
   const currentMoveTimestamp =
     activeTimestamp ??
-    (currentNode
-      ? (timestamps[currentNode.id]?.[0] ?? currentNode.timestamps?.[0] ?? currentNode.timestamp)
-      : undefined);
+    (currentNode && currentNodeId ? getNodeTimestamps(currentNodeId, currentNode, timestamps)[0] : undefined);
 
   const currentGame = currentGameId ? library.getGame(currentGameId) : undefined;
   const hasContent = gameData.moves.length > 0 || gameData.moveTree !== null || !!currentGameId;
