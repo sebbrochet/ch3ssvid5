@@ -72,6 +72,19 @@ describe('findBestGameAndNode', () => {
     expect(result.nodeId).toBe(e4Id);
   });
 
+  it('uses multi-value override timestamps picking best match', () => {
+    const game = makeGame('1. e4 {[%ts 0:10]} e5 {[%ts 0:20]}');
+    const e4Id = game.moveTree!.id;
+    // e4 has two timestamps: 10s (game) and 50s (review)
+    const overrides = { [e4Id]: [10, 50] };
+    // At time 55, e4's second timestamp (50s) should be the best match
+    const result = findBestGameAndNode([game], 55, 0, overrides);
+    expect(result.nodeId).toBe(e4Id);
+    // At time 15, e4's first timestamp (10s) should match, not e5 (20s)
+    const result2 = findBestGameAndNode([game], 15, 0, overrides);
+    expect(result2.nodeId).toBe(e4Id);
+  });
+
   it('does not use override timestamps for other games', () => {
     const game1 = makeGame('1. e4 {[%ts 0:10]} e5 {[%ts 0:20]}');
     const game2 = makeGame('1. d4 {[%ts 0:25]} d5 {[%ts 0:35]}');

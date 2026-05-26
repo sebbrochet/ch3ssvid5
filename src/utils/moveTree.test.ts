@@ -81,6 +81,12 @@ describe('parseMoveTree', () => {
     expect(tree!.next!.timestamps).toBeUndefined();
   });
 
+  it('parses multi-timestamps with whitespace after commas', () => {
+    const tree = parseMoveTree('1. e4 {[%ts 1:30, 5:00]} e5', START_FEN);
+    expect(tree!.timestamp).toBe(90);
+    expect(tree!.timestamps).toEqual([90, 300]);
+  });
+
   it('parses eval from comments', () => {
     const tree = parseMoveTree('1. e4 {[%eval 0.54]} e5 {[%eval -0.1]}', START_FEN);
     expect(tree!.eval).toBe('0.54');
@@ -353,6 +359,23 @@ describe('getAllTimestampedNodes / findNodeByTime', () => {
     expect(findNodeByTime(25, tree, {})!).toBe(tree.next!.id); // 20 <= 25 < 30
     expect(findNodeByTime(5, tree, {})).toBeNull(); // before any
   });
+
+  it('emits multiple entries for embedded multi-timestamps without override', () => {
+    const tree = parseMoveTree('1. e4 {[%ts 0:10,1:00]} e5 {[%ts 0:20]}', START_FEN)!;
+    const nodes = getAllTimestampedNodes(tree, {});
+    expect(nodes).toHaveLength(3); // e4 has 2, e5 has 1
+    expect(nodes[0]).toEqual({ id: tree.id, timestamp: 10 });
+    expect(nodes[1]).toEqual({ id: tree.next!.id, timestamp: 20 });
+    expect(nodes[2]).toEqual({ id: tree.id, timestamp: 60 });
+  });
+
+  it('findNodeByTime matches second timestamp of embedded multi-ts', () => {
+    const tree = parseMoveTree('1. e4 {[%ts 0:10,1:00]} e5 {[%ts 0:20]}', START_FEN)!;
+    // At time 55, the best match is e5 at 0:20 (not e4's second ts at 1:00)
+    expect(findNodeByTime(55, tree, {})).toBe(tree.next!.id);
+    // At time 65, the best match is e4's second timestamp at 1:00
+    expect(findNodeByTime(65, tree, {})).toBe(tree.id);
+  });
 });
 
 describe('generateMovetext / generatePgnFromTree', () => {
@@ -399,6 +422,12 @@ describe('generateMovetext / generatePgnFromTree', () => {
     const timestamps = { [tree.id]: [] as number[] };
     const output = generateMovetext(tree, timestamps);
     expect(output).not.toContain('[%ts');
+  });
+
+  it('serializes embedded multi-timestamps without override', () => {
+    const tree = parseMoveTree('1. e4 {[%ts 0:10,1:00]} e5', START_FEN)!;
+    const output = generateMovetext(tree, {});
+    expect(output).toContain('[%ts 0:10,1:00]');
   });
 });
 
@@ -868,6 +897,27 @@ describe('PGN round-trip idempotency', () => {
     expect(rTree.timestamp).toBe(5);
     expect(rTree.next!.timestamp).toBe(15);
     expect(rTree.next!.next!.timestamp).toBe(25);
+  });
+
+  it('multi-timestamps survive parse → generate → re-parse', () => {
+    const pgn = `[Event "?"]
+[Result "*"]
+
+1. e4 {[%ts 0:05,2:00]} e5 {[%ts 0:15]} *`;
+    const games = parsePgn(pgn);
+    const tree = games[0].moveTree!;
+
+    expect(tree.timestamp).toBe(5);
+    expect(tree.timestamps).toEqual([5, 120]);
+    expect(tree.next!.timestamp).toBe(15);
+
+    const regenerated = generatePgnFromTree(games[0].headers, tree, {});
+    const reparsed = parsePgn(regenerated);
+    const rTree = reparsed[0].moveTree!;
+
+    expect(rTree.timestamp).toBe(5);
+    expect(rTree.timestamps).toEqual([5, 120]);
+    expect(rTree.next!.timestamp).toBe(15);
   });
 
   it('comments and NAGs survive round-trip', () => {

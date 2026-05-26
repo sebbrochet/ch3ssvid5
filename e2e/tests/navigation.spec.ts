@@ -181,4 +181,54 @@ test.describe('Move Navigation', () => {
     await expect(firstMove.locator('.tree-ts:not(.missing)')).toHaveCount(1);
     await expect(firstMove.locator('.tree-ts:not(.missing)')).toContainText('2:00');
   });
+
+  test('right-click clear all timestamps removes all timestamps', async ({ page }) => {
+    // Import a PGN with multi-timestamps on e4: [0:05, 2:00]
+    const fileInput = await page.locator('input[type="file"][accept=".pgn"]').first();
+    await fileInput.setInputFiles(path.resolve(__dirname, '../fixtures/sample-multi-ts.pgn'));
+    await app.waitForBoard();
+    await app.pressKey('Home');
+    await expect(page.locator('.tree-move.active')).toHaveCount(0, { timeout: 5000 });
+
+    const firstMove = page.locator('.tree-move').first();
+    await expect(firstMove.locator('.tree-ts:not(.missing)')).toHaveCount(2);
+
+    // Right-click and clear all
+    await firstMove.click({ button: 'right' });
+    const contextMenu = page.locator('.tree-context-menu');
+    await contextMenu.locator('button', { hasText: /Clear all/ }).click();
+
+    // All timestamps should be gone — should show missing dash
+    await expect(firstMove.locator('.tree-ts.missing')).toBeVisible();
+    await expect(firstMove.locator('.tree-ts:not(.missing)')).toHaveCount(0);
+  });
+
+  test('single-timestamp PGN backward compatibility', async ({ page }) => {
+    // The default sample.pgn has single timestamps [%ts 0:05] — verify they display correctly
+    const firstMove = page.locator('.tree-move').first();
+    await expect(firstMove.locator('.tree-ts:not(.missing)')).toHaveCount(1);
+    await expect(firstMove.locator('.tree-ts')).toContainText('0:05');
+  });
+
+  test('clicking timestamp badge on multi-ts move shows correct active timestamp', async ({ page }) => {
+    // Import multi-timestamp PGN
+    const fileInput = await page.locator('input[type="file"][accept=".pgn"]').first();
+    await fileInput.setInputFiles(path.resolve(__dirname, '../fixtures/sample-multi-ts.pgn'));
+    await app.waitForBoard();
+    await app.pressKey('Home');
+    await expect(page.locator('.tree-move.active')).toHaveCount(0, { timeout: 5000 });
+
+    const firstMove = page.locator('.tree-move').first();
+    const tsBadges = firstMove.locator('.tree-ts:not(.missing)');
+
+    // Click the second timestamp badge [2:00]
+    await tsBadges.nth(1).click();
+
+    // The move should become active
+    await expect(firstMove).toHaveClass(/active/);
+
+    // The navigation controls should show the clicked timestamp
+    const navTimestamp = page.locator('.timestamp-display');
+    await expect(navTimestamp).toContainText('2:00');
+  });
 });
